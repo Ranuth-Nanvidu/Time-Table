@@ -166,12 +166,16 @@ function loadSemester() {
     fail(`could not read config/semester.json: ${error.message}`);
   }
 
-  const { start = null, weeks = null, holidays = [] } = config;
+  const { start = null, weeks = null, ended = null, holidays = [] } = config;
   if (start !== null && new Date(parseDate(start, 'start')).getUTCDay() !== 1) {
     fail(`config/semester.json: start ${start} is not a Monday`);
   }
   if (weeks !== null && !(Number.isInteger(weeks) && weeks >= 1 && weeks <= 30)) {
     fail(`config/semester.json: weeks must be a whole number from 1 to 30, got ${JSON.stringify(weeks)}`);
+  }
+  if (ended !== null) {
+    parseDate(ended, 'ended');
+    if (start !== null && ended < start) fail(`config/semester.json: ended ${ended} is before start ${start}`);
   }
   if (!Array.isArray(holidays)) fail('config/semester.json: holidays must be a list');
 
@@ -191,6 +195,7 @@ function loadSemester() {
   return {
     start,
     weeks,
+    ended,
     holidays: [...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, name]) => ({ date, name })),
   };
 }

@@ -733,6 +733,7 @@ window.TIMETABLE = {
   "semester": {
     "start": null,
     "weeks": null,
+    "ended": "2026-12-13",
     "holidays": [
       {
         "date": "2026-09-26",
