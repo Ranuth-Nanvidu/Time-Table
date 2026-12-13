@@ -1,6 +1,17 @@
 [build]
   publish = "site"
 
+# The build-your-own page is down between semesters. Send old shared links home.
+[[redirects]]
+  from = "/custom.html"
+  to = "/"
+  status = 302
+
+[[redirects]]
+  from = "/custom"
+  to = "/"
+  status = 302
+
 [[headers]]
   for = "/*"
   [headers.values]

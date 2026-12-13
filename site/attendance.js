@@ -23,6 +23,9 @@
   };
 
   const STORE_KEY = 'tt-attendance';
+  // The semester's last day once it is over, else null. No class after it is counted.
+  const ENDED = T.semester.ended ?? null;
+  const capToEnd = (iso) => (ENDED && iso > ENDED ? ENDED : iso);
   const STATUSES = { a: 'Attended', m: 'Missed', c: 'Cancelled' };
   const ISO = /^\d{4}-\d{2}-\d{2}$/;
   const RECENT_DAYS = 3;
@@ -39,8 +42,8 @@
 
   function defaults() {
     const today = zoneNow().date;
-    const since = T.semester.start ?? mondayOf(today);
-    const until = T.semester.start && T.semester.weeks ? addDays(T.semester.start, T.semester.weeks * 7 - 1) : addDays(since, 12 * 7 - 1);
+    const since = T.semester.start ?? mondayOf(capToEnd(today));
+    const until = capToEnd(T.semester.start && T.semester.weeks ? addDays(T.semester.start, T.semester.weeks * 7 - 1) : addDays(since, 12 * 7 - 1));
     const group = store.get('tt-group');
     const source = T.groups.includes(group) ? group : hasCustom() ? 'custom' : T.groups[0];
     return { v: 1, source, since, until, target: 80, marks: {} };
@@ -55,8 +58,8 @@
       const [date, id] = key.split('|');
       if (ISO.test(date) && id && mark && STATUSES[mark.s] && typeof mark.k === 'string') marks[key] = { s: mark.s, k: mark.k };
     }
-    const since = ISO.test(raw.since) ? raw.since : base.since;
-    const until = ISO.test(raw.until) && raw.until >= since ? raw.until : base.until;
+    const since = ISO.test(raw.since) && capToEnd(raw.since) === raw.since ? raw.since : base.since;
+    const until = ISO.test(raw.until) && raw.until >= since ? capToEnd(raw.until) : base.until;
     const target = Number.isFinite(raw.target) && raw.target >= 50 && raw.target <= 100 ? Math.round(raw.target) : base.target;
     const source = raw.source === 'custom' || T.groups.includes(raw.source) ? raw.source : base.source;
     return { v: 1, source, since, until, target, marks };
@@ -92,6 +95,8 @@
     const parts = [...keys]
       .filter(Boolean)
       .map((key) => A.partStats(key, state.marks, planned, state.target))
+      // With no classes left, a part that used its last allowed miss is no longer at risk.
+      .map((part) => (ENDED && part.state === 'close' ? { ...part, state: 'safe' } : part))
       .sort((a, b) => RANK[a.state] - RANK[b.state] || a.canMiss - b.canMiss || a.key.localeCompare(b.key));
     return { now, planned, due, unmarked, upcoming, foreign, parts };
   }
@@ -163,7 +168,7 @@
     const { now, unmarked, upcoming } = view;
     const notices = [];
     const holiday = T.holidayOn(now.date);
-    if (holiday) notices.push(`No classes today: ${holiday}`);
+    if (holiday && !ENDED) notices.push(`No classes today: ${holiday}`);
     if (state.since > now.date) notices.push(`Tracking starts ${formatIso(prettyDay, state.since)}`);
     const today = unmarked.filter((occurrence) => occurrence.date === now.date);
 
@@ -180,7 +185,9 @@
       title = upcoming ? `${esc(upcoming.session.name)} <em>${esc(upcoming.session.kindLabel)}</em>` : 'Nothing left <em>to mark</em>';
       meta = upcoming
         ? `Next to mark: ${upcoming.date === now.date ? 'today' : formatIso(prettyDay, upcoming.date)}, ${T.clock(upcoming.session.end)}.`
-        : `No more classes before ${formatIso(prettyDay, state.until)}.`;
+        : ENDED
+          ? `The semester ended on ${formatIso(prettyDay, ENDED)}.`
+          : `No more classes before ${formatIso(prettyDay, state.until)}.`;
     }
     const summary = $('#summary');
     summary.style.setProperty('--hue', unmarked.length ? 'var(--m2)' : 'var(--m1)');
@@ -203,7 +210,7 @@
       { value: overall, label: 'Overall' },
       { value: String(attended), label: 'Attended' },
       { value: String(missed), label: 'Missed' },
-      { value: String(risky), label: risky === 1 ? 'Part at risk' : 'Parts at risk' },
+      { value: String(risky), label: `${risky === 1 ? 'Part' : 'Parts'} ${ENDED ? 'below target' : 'at risk'}` },
     ];
     $('#stats').innerHTML = stats.map((stat) => `<div class="stat"><dd>${esc(stat.value)}</dd><dt>${esc(stat.label)}</dt></div>`).join('');
     $('#range').textContent =
@@ -242,6 +249,8 @@
     let verdict;
     if (part.state === 'below') {
       verdict = `Below ${state.target}%: ${plural(part.missed, 'miss')} of ${part.total}, only ${part.allowed} allowed`;
+    } else if (ENDED) {
+      verdict = `Missed ${part.missed} of ${part.total}, ${part.allowed} allowed`;
     } else if (part.canMiss === 0) {
       verdict = 'No more misses allowed';
     } else {
@@ -263,7 +272,9 @@
     $('#parts').innerHTML = view.parts.map(partCard).join('');
     $('#parts-note').textContent = view.foreign
       ? `Includes ${plural(view.foreign, 'mark')} from another timetable or date range.`
-      : `"Can still miss" counts the whole semester, up to ${formatIso(prettyDay, state.until)}.`;
+      : ENDED
+        ? `Counts every class up to ${formatIso(prettyDay, state.until)}.`
+        : `"Can still miss" counts the whole semester, up to ${formatIso(prettyDay, state.until)}.`;
   }
 
   function renderHistory(view) {
@@ -384,6 +395,7 @@
     field('target').value = state.target;
     field('since').value = state.since;
     field('until').value = state.until;
+    if (ENDED) field('since').max = field('until').max = ENDED;
     resetArmed(false);
     renderSettingsSummary();
     dialog.showModal();
